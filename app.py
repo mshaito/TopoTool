@@ -15,16 +15,18 @@ from visualization import figure,map_view
 
 st.set_page_config(page_title='TopoTool',page_icon='⛰️',layout='wide')
 st.title('TopoTool')
-st.caption('Interactive topographic and drainage analysis | v1.1.5')
+st.caption('Interactive topographic and drainage analysis | v1.1.7')
 st.markdown("Developed by **[Mohammad Shaito, PhD](https://sites.google.com/view/mohammad-shaito/)**")
 st.markdown('Original scientific tool: Qianjin Zheng, Shihab Uddin, and Adnan Rajib, H2I Lab, The University of Texas at Arlington. [Original notebook](https://colab.research.google.com/drive/1l49JdAnbipAGLR-SciXWJMYgNjwQYFnA).')
-with st.expander('About and how to use TopoTool'):
+with st.expander('ℹ️ About and how to use TopoTool'):
     st.write('Select a small rectangle, choose optional building data, then run the analysis. DEM shows elevation; slope shows steepness; flow accumulation shows contributing cells; TWI estimates relative terrain wetness potential. High TWI is not a flood prediction or proof of suitability for construction. SRTM coverage is approximately 60° N to 56° S. Drainage entering the selected area from outside is not modeled.')
     st.write('On a small screen, open the sidebar using the arrow at the top left if it is collapsed.')
 with st.sidebar:
     st.header('Analysis settings')
-    method=st.radio('Select study area using',['Map rectangle','Enter coordinates manually'], key='selection_method_v115')
-    source=st.selectbox('Building footprint overlay (optional)',['Automatic (recommended)','None','United States','Google Open Buildings'])
+    method=st.radio('Select study area using',['Map rectangle','Enter coordinates manually'], key='selection_method_v115',
+        help='Map rectangle: draw a study area on the map. Manual coordinates: enter four boundaries, initially centered on your browser location when available. Switching methods resets the study area.')
+    source=st.selectbox('Building footprint overlay (optional)',['Automatic (recommended)','None','United States','Google Open Buildings'],
+        help='Automatic checks available US and Google datasets. United States selects US footprints; Google Open Buildings selects Google coverage; None skips buildings. Terrain calculations do not require buildings.')
     st.caption('Building downloads can take several minutes and coverage is not universal.')
     st.markdown('[SRTM](https://doi.org/10.5066/F7PR7TFT) · [US buildings](https://doi.org/10.1038/s41597-020-0542-3) · [Open Buildings](https://sites.research.google/open-buildings/)')
 # Keep the selection across Streamlit reruns. The map uses an explicit pixel
@@ -107,6 +109,8 @@ if mode_changed:
     st.session_state['coordinate_defaults'] = local_bounds(*home) if home and method != 'Map rectangle' else (None,)*4
 
 st.subheader('1. Select a location' if method == 'Map rectangle' else 'Current location (optional)')
+# Native help beside the custom browser location control.
+st.caption('Use my location: allow browser location access to center the map or initialize manual coordinates.', help='Location is obtained from your browser, not the server. You may deny permission and select an area manually.')
 location_component = components.declare_component('topotool_location', path=str(Path(__file__).parent / 'geolocation'))
 location = location_component(key='browser_location', default=None, auto_request=True)
 if location and location.get('request') != st.session_state.get('location_request'):
@@ -122,8 +126,8 @@ if location and location.get('request') != st.session_state.get('location_reques
 if method == 'Map rectangle':
     st.write('Search for a city or country, use your current location, or navigate directly on the map.')
     with st.form('place_search'):
-        query = st.text_input('Find a city or country', placeholder='Houston or Lebanon')
-        search = st.form_submit_button('Search')
+        query = st.text_input('Find a city or country', placeholder='Houston or Lebanon', help='Enter a city or country name in English. Searching navigates the map without selecting a study area.')
+        search = st.form_submit_button('Search', help='Find matching locations for the entered name.')
     if search and query.strip():
         st.session_state['places'] = []
         try:
@@ -139,8 +143,8 @@ if method == 'Map rectangle':
     places = st.session_state.get('places', [])
     if places:
         choice = st.selectbox('Choose a matching location', range(len(places)),
-                              format_func=lambda i: places[i]['display_name'], key='place_choice')
-        if st.button('Go to location'):
+                              format_func=lambda i: places[i]['display_name'], key='place_choice', help='Choose the matching city or country from the search results.')
+        if st.button('Go to location', help='Center the map on the selected search result.'):
             place = places[choice]
             zoom = 6 if place.get('addresstype') == 'country' else 12
             navigate(float(place['lat']), float(place['lon']), zoom)
@@ -150,14 +154,14 @@ st.subheader('2. Select a study area' if method == 'Map rectangle' else '1. Ente
 
 bounds = None
 if method == 'Map rectangle':
-    st.caption('Zoom to your location, click the rectangle tool on the left, then drag to select a small area. Use the trash tool to clear it.')
+    st.caption('ℹ️ Zoom to your location, click the rectangle tool on the left, then drag to select a small area. Use the trash tool to clear it.')
     m = folium.Map(location=st.session_state.get('map_center', [0, 0]), zoom_start=st.session_state.get('map_zoom', 2), height=450, width='100%')
     if 'location_marker' in st.session_state:
         folium.Marker(st.session_state['location_marker'], tooltip='Selected location').add_to(m)
     Draw(export=False, draw_options={'rectangle': True, 'polygon': False,
          'circle': False, 'circlemarker': False, 'marker': False, 'polyline': False},
          edit_options={'edit': False}).add_to(m)
-    if st.button('Clear study area'):
+    if st.button('Clear study area', help='Remove the selected rectangle without choosing a new location.'):
         st.session_state['map_bounds'] = None
         st.session_state['shared_bounds'] = None
         st.session_state['map_has_drawings'] = False
@@ -183,15 +187,22 @@ if method == 'Map rectangle':
     bounds = st.session_state.get('map_bounds')
     st.session_state['shared_bounds'] = bounds
 else:
-    st.caption('Enter the western, southern, eastern and northern boundaries in decimal degrees.')
+    st.caption('ℹ️ Enter the western, southern, eastern and northern boundaries in decimal degrees.')
     labels = ['West','South','East','North']
-    st.caption('Initial boundaries cover approximately 1 km² around your browser location, when available. You may edit them freely.')
+    st.info('**Default study area:** Approximately 1 km² (1 km × 1 km), centered on your current location when available. You can edit the coordinates to select another area.', icon='ℹ️')
     cols = st.columns(4)
     # Explicit defaults and fresh widget keys are shared by the preview and analysis.
     defaults = st.session_state.get('coordinate_defaults', (None,)*4)
     revision = st.session_state.get('coordinate_revision', 0)
+    # Contextual help explains each geographic boundary independently.
+    coordinate_help = {
+        'West': 'Western longitude in decimal degrees. Negative values are west of Greenwich.',
+        'South': 'Southern latitude in decimal degrees. Negative values are south of the equator.',
+        'East': 'Eastern longitude in decimal degrees. Must be greater than West.',
+        'North': 'Northern latitude in decimal degrees. Must be greater than South.',
+    }
     values = tuple(c.number_input(label, value=default, format='%.6f',
-                    key=f'coordinate_v115_{revision}_{label}')
+                    key=f'coordinate_v115_{revision}_{label}', help=coordinate_help[label])
                    for c, label, default in zip(cols, labels, defaults))
     bounds = values if all(v is not None for v in values) else None
     st.session_state['shared_bounds'] = bounds
@@ -255,9 +266,9 @@ if bounds:
     w,s,e,n = bounds
     area = 6371.0088**2 * abs(math.radians(e-w) * (math.sin(math.radians(n))-math.sin(math.radians(s))))
     c1,c2,c3 = st.columns(3)
-    c1.metric('Study area (approx.)', f'{area:,.2f} km²')
-    c2.metric('DEM resolution','30 m')
-    c3.metric('Estimated cells',f'{area/0.0009:,.0f}')
+    c1.metric('Study area (approx.)', f'{area:,.2f} km²', help='Approximate surface area of the selected geographic rectangle.')
+    c2.metric('DEM resolution','30 m', help='Nominal terrain raster cell size: 30 meters by 30 meters.')
+    c3.metric('Estimated cells',f'{area/0.0009:,.0f}', help='Approximate number of 30 m raster cells; actual count may differ after projection and clipping.')
     st.caption(f'West: {w:.6f} | East: {e:.6f} | South: {s:.6f} | North: {n:.6f}')
     if not (-180 <= w < e <= 180 and -90 <= s < n <= 90):
         st.error('Invalid coordinates. Check boundary order and geographic ranges.')
@@ -298,7 +309,7 @@ if bounds:
             else:
                 st.warning('Building coverage could not be verified. You may continue with terrain only.')
         if run_source != 'None':
-            if st.checkbox('Run terrain only (skip building download)', key='skip_buildings'):
+            if st.checkbox('Run terrain only (skip building download)', key='skip_buildings', help='Skip optional building downloads while retaining elevation, slope, flow accumulation and TWI.'):
                 run_source = 'None'
         if source == 'None':
             st.caption('Building footprints: Not requested.')
@@ -306,7 +317,7 @@ else:
     st.info('Draw a rectangle or enter all four study area coordinates.')
 
 label = 'Run terrain analysis only' if run_source == 'None' else 'Run topographic analysis'
-if st.button(label,type='primary',disabled=not valid):
+if st.button(label,type='primary',disabled=not valid, help='Generate elevation, slope, flow accumulation and TWI for the valid study area, with optional building footprints when available.'):
     st.session_state.pop('result',None)
     if valid:
         try:
@@ -341,6 +352,6 @@ if 'result' in st.session_state:
     if r['warning']: st.warning(r['warning'])
     st.components.v1.html(r['html'],height=600,scrolling=True)
     st.subheader('4. Download results' if method == 'Map rectangle' else '3. Download results')
-    st.download_button('All results (ZIP)',r['zip'],'TopoTool_results.zip','application/zip')
-    st.download_button('Four-panel figure (PDF)',r['pdf'],'Figures.pdf','application/pdf')
-    for name,data in r['rasters'].items(): st.download_button(f'{name} (GeoTIFF)',data,name+'.tif','image/tiff')
+    st.download_button('All results (ZIP)',r['zip'],'TopoTool_results.zip','application/zip', help='Download the complete results archive, including maps, rasters and available building data.')
+    st.download_button('Four-panel figure (PDF)',r['pdf'],'Figures.pdf','application/pdf', help='Download the four terrain maps with their color scales as a PDF.')
+    for name,data in r['rasters'].items(): st.download_button(f'{name} (GeoTIFF)',data,name+'.tif','image/tiff', help='Download this georeferenced terrain raster for use in GIS software.')
