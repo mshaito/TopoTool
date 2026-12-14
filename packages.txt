@@ -1,0 +1,4 @@
+gdal-bin
+make
+curl
+unzip
