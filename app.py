@@ -1,5 +1,5 @@
 """TopoTool Streamlit interface. Run with: streamlit run app.py."""
-import io, tempfile, zipfile, json
+import io, tempfile, zipfile, json, math
 from pathlib import Path
 import streamlit as st
 import folium
@@ -24,21 +24,46 @@ with st.sidebar:
     source=st.selectbox('Building footprint dataset',['None','United States','Google Open Buildings'])
     st.caption('Building downloads can take several minutes and coverage is not universal.')
     st.markdown('[SRTM](https://doi.org/10.5066/F7PR7TFT) · [US buildings](https://doi.org/10.1038/s41597-020-0542-3) · [Open Buildings](https://sites.research.google/open-buildings/)')
-default=(-97.157593,32.639579,-96.992798,32.767849)
-bounds=default
-if method=='Map rectangle':
-    st.subheader('1. Draw a study area')
-    m=folium.Map(location=[32.70,-97.07],zoom_start=11)
-    Draw(export=False,draw_options={'rectangle':True,'polygon':False,'circle':False,'circlemarker':False,'marker':False,'polyline':False},edit_options={'edit':False}).add_to(m)
-    selection=st_folium(m,height=400,use_container_width=True,key='selection',returned_objects=['last_active_drawing'])
-    drawing=selection.get('last_active_drawing')
-    if drawing:
-        points=drawing['geometry']['coordinates'][0]; bounds=(min(p[0] for p in points),min(p[1] for p in points),max(p[0] for p in points),max(p[1] for p in points))
-    else:
-        bounds=None; st.info('Draw a rectangle using the map toolbar, or choose Coordinates for the original example.')
+# Keep the selection across Streamlit reruns. The map uses an explicit pixel
+# height in both Folium and its Streamlit component to avoid percentage sizing.
+default = (-97.157593, 32.639579, -96.992798, 32.767849)
+st.subheader('1. Select a study area')
+bounds = None
+if method == 'Map rectangle':
+    st.caption('Zoom to your location, click the rectangle tool on the left, then drag to select a small area. Use the trash tool to clear it.')
+    m = folium.Map(location=[32.70, -97.07], zoom_start=11, height=450, width='100%')
+    Draw(export=False, draw_options={'rectangle': True, 'polygon': False,
+         'circle': False, 'circlemarker': False, 'marker': False, 'polyline': False},
+         edit_options={'edit': False}).add_to(m)
+    selection = st_folium(m, height=450, use_container_width=True,
+                          key='study_area_map_v2', returned_objects=['all_drawings'])
+    # An empty drawing list means the user cleared the selection.
+    drawings = selection.get('all_drawings')
+    if drawings is not None:
+        st.session_state['map_bounds'] = None
+        if drawings:
+            points = drawings[-1]['geometry']['coordinates'][0]
+            st.session_state['map_bounds'] = (min(p[0] for p in points), min(p[1] for p in points),
+                                              max(p[0] for p in points), max(p[1] for p in points))
+    bounds = st.session_state.get('map_bounds')
 else:
-    cols=st.columns(4); bounds=tuple(c.number_input(label,value=value,format='%.6f') for c,label,value in zip(cols,['West','South','East','North'],default))
-if bounds: st.caption(f'Selected bounds: {bounds}')
+    st.caption('Enter the western, southern, eastern and northern boundaries in decimal degrees.')
+    cols = st.columns(4)
+    bounds = tuple(c.number_input(label, value=value, format='%.6f', key='coord_'+label)
+                   for c, label, value in zip(cols, ['West','South','East','North'], default))
+
+if bounds:
+    w, s, e, n = bounds
+    # Approximate spherical rectangle area in square kilometers.
+    area = 6371.0088**2 * abs(math.radians(e-w) * (math.sin(math.radians(n))-math.sin(math.radians(s))))
+    st.success('Study area selected')
+    c1, c2 = st.columns(2)
+    c1.metric('Study area (approx.)', f'{area:,.2f} km²')
+    c2.metric('DEM resolution', '30 m')
+    st.caption(f'West: {w:.6f} | East: {e:.6f} | South: {s:.6f} | North: {n:.6f}')
+else:
+    st.info('Draw a rectangle or select Coordinates in the sidebar.')
+
 if st.button('Run topographic analysis',type='primary',disabled=bounds is None):
     st.session_state.pop('result',None)
     w,s,e,n=bounds
