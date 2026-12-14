@@ -34,11 +34,35 @@ default = (-97.157593, 32.639579, -96.992798, 32.767849)
 # Search requests are sent only when the user submits the form.
 @st.cache_data(ttl=86400, show_spinner=False)
 def find_places(query):
-    response = requests.get('https://nominatim.openstreetmap.org/search',
-        params={'q': query, 'format': 'jsonv2', 'limit': 5, 'accept-language': 'en'},
-        headers={'User-Agent': 'TopoTool-Streamlit/1.1 (https://sites.google.com/view/mohammad-shaito/)'}, timeout=15)
-    response.raise_for_status()
-    return response.json()
+    # Try the primary geocoder first, then an independent fallback.
+    # Both services are queried only on explicit submission, never on typing.
+    errors = []
+    try:
+        response = requests.get('https://nominatim.openstreetmap.org/search',
+            params={'q': query, 'format': 'jsonv2', 'limit': 5, 'accept-language': 'en'},
+            headers={'User-Agent': 'TopoTool-Streamlit/1.1.1 (https://sites.google.com/view/mohammad-shaito/)'}, timeout=8)
+        response.raise_for_status()
+        results = response.json()
+        if results:
+            return results
+    except (requests.RequestException, ValueError) as exc:
+        errors.append(type(exc).__name__)
+    try:
+        response = requests.get('https://photon.komoot.io/api/',
+            params={'q': query, 'limit': 5, 'lang': 'en'},
+            headers={'User-Agent': 'TopoTool-Streamlit/1.1.1'}, timeout=10)
+        response.raise_for_status()
+        results = []
+        for feature in response.json().get('features', []):
+            props = feature['properties']
+            lon, lat = feature['geometry']['coordinates'][:2]
+            label = ', '.join(dict.fromkeys(str(props[k]) for k in ('name', 'city', 'state', 'country') if props.get(k)))
+            results.append({'lat': lat, 'lon': lon, 'display_name': label or query,
+                            'addresstype': props.get('type', ''), 'provider': 'Photon'})
+        return results
+    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+        errors.append(type(exc).__name__)
+        raise requests.RequestException('Location providers unavailable: ' + ', '.join(errors)) from exc
 
 
 def navigate(lat, lon, zoom):
@@ -64,19 +88,23 @@ if search and query.strip():
     st.session_state['places'] = []
     try:
         st.session_state['places'] = find_places(query.strip())
-        if not st.session_state['places']:
+        if st.session_state['places']:
+            place = st.session_state['places'][0]
+            navigate(float(place['lat']), float(place['lon']), 6 if place.get('addresstype') == 'country' else 12)
+            st.session_state.pop('place_choice', None)
+        else:
             st.warning('No matching locations. Try a city and country name.')
     except requests.RequestException:
         st.warning('Location search is temporarily unavailable. Navigate on the map or enter coordinates.')
 places = st.session_state.get('places', [])
 if places:
     choice = st.selectbox('Choose a matching location', range(len(places)),
-                          format_func=lambda i: places[i]['display_name'])
+                          format_func=lambda i: places[i]['display_name'], key='place_choice')
     if st.button('Go to location'):
         place = places[choice]
         zoom = 6 if place.get('addresstype') == 'country' else 12
         navigate(float(place['lat']), float(place['lon']), zoom)
-    st.caption('Search data © OpenStreetMap contributors. Search centers the map; it does not select an analysis area.')
+    st.caption('Search via Nominatim or Photon. Data © OpenStreetMap contributors. Search centers the map; it does not select an analysis area.')
 
 st.subheader('2. Select a study area')
 
