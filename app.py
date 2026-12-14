@@ -29,7 +29,6 @@ with st.sidebar:
     st.markdown('[SRTM](https://doi.org/10.5066/F7PR7TFT) · [US buildings](https://doi.org/10.1038/s41597-020-0542-3) · [Open Buildings](https://sites.research.google/open-buildings/)')
 # Keep the selection across Streamlit reruns. The map uses an explicit pixel
 # height in both Folium and its Streamlit component to avoid percentage sizing.
-default = (-97.157593, 32.639579, -96.992798, 32.767849)
 # Location navigation is separate from the rectangle used for analysis.
 # Search requests are sent only when the user submits the form.
 @st.cache_data(ttl=86400, show_spinner=False)
@@ -40,7 +39,7 @@ def find_places(query):
     try:
         response = requests.get('https://nominatim.openstreetmap.org/search',
             params={'q': query, 'format': 'jsonv2', 'limit': 5, 'accept-language': 'en'},
-            headers={'User-Agent': 'TopoTool-Streamlit/1.1.2 (https://sites.google.com/view/mohammad-shaito/)'}, timeout=8)
+            headers={'User-Agent': 'TopoTool-Streamlit/1.1.4 (https://sites.google.com/view/mohammad-shaito/)'}, timeout=8)
         response.raise_for_status()
         results = response.json()
         if results:
@@ -50,7 +49,7 @@ def find_places(query):
     try:
         response = requests.get('https://photon.komoot.io/api/',
             params={'q': query, 'limit': 5, 'lang': 'en'},
-            headers={'User-Agent': 'TopoTool-Streamlit/1.1.2'}, timeout=10)
+            headers={'User-Agent': 'TopoTool-Streamlit/1.1.4'}, timeout=10)
         response.raise_for_status()
         results = []
         for feature in response.json().get('features', []):
@@ -71,18 +70,55 @@ def navigate(lat, lon, zoom):
     st.session_state['map_zoom'] = zoom
     st.session_state['map_revision'] = st.session_state.get('map_revision', 0) + 1
     st.session_state['map_bounds'] = None
+    st.session_state['shared_bounds'] = None
+    st.session_state['map_has_drawings'] = False
     st.session_state['location_marker'] = [lat, lon]
 
 
-# Location navigation is only relevant when drawing on the map.
+# Browser location is kept separately from searched locations and study areas.
+# Switching methods starts a fresh study area, never reuses an old rectangle.
+def local_bounds(lat, lon):
+    dy = 0.5 / 111.195
+    dx = 0.5 / (111.195 * max(math.cos(math.radians(lat)), 1e-9))
+    if not (-56 <= lat-dy < lat+dy <= 60 and -180 <= lon-dx < lon+dx <= 180 and dx*2 <= .25):
+        return (None,)*4
+    return tuple(round(v, 6) for v in (lon-dx, lat-dy, lon+dx, lat+dy))
+
+labels = ['West','South','East','North']
+previous_method = st.session_state.get('previous_method')
+mode_changed = previous_method != method
+st.session_state['previous_method'] = method
+if mode_changed:
+    st.session_state.pop('result', None)
+    st.session_state['map_bounds'] = None
+    st.session_state['shared_bounds'] = None
+    st.session_state['map_has_drawings'] = False
+    st.session_state['map_revision'] = st.session_state.get('map_revision', 0) + 1
+    home = st.session_state.get('home_location')
+    if home:
+        navigate(*home, 13)
+    else:
+        st.session_state.pop('location_marker', None)
+        st.session_state['map_center'] = [0, 0]
+        st.session_state['map_zoom'] = 2
+    for name, value in zip(labels, local_bounds(*home) if home and method != 'Map rectangle' else (None,)*4):
+        st.session_state['coord_'+name] = value
+
+st.subheader('1. Select a location' if method == 'Map rectangle' else 'Current location (optional)')
+location_component = components.declare_component('topotool_location', path=str(Path(__file__).parent / 'geolocation'))
+location = location_component(key='browser_location', default=None, auto_request=True)
+if location and location.get('request') != st.session_state.get('location_request'):
+    st.session_state['location_request'] = location['request']
+    if 'lat' in location and 'lon' in location:
+        home = (float(location['lat']), float(location['lon']))
+        st.session_state['home_location'] = home
+        navigate(*home, 13)
+        st.session_state.pop('result', None)
+        if method != 'Map rectangle':
+            for name, value in zip(labels, local_bounds(*home)):
+                st.session_state['coord_'+name] = value
 if method == 'Map rectangle':
-    st.subheader('1. Select a location')
-    st.write('Search for a city or country by its English name, use your current location, or navigate directly on the map.')
-    location_component = components.declare_component('topotool_location', path=str(Path(__file__).parent / 'geolocation'))
-    location = location_component(key='browser_location', default=None)
-    if location and location.get('request') != st.session_state.get('location_request'):
-        st.session_state['location_request'] = location['request']
-        navigate(float(location['lat']), float(location['lon']), 13)
+    st.write('Search for a city or country, use your current location, or navigate directly on the map.')
     with st.form('place_search'):
         query = st.text_input('Find a city or country', placeholder='Houston or Lebanon')
         search = st.form_submit_button('Search')
@@ -113,7 +149,7 @@ st.subheader('2. Select a study area' if method == 'Map rectangle' else '1. Ente
 bounds = None
 if method == 'Map rectangle':
     st.caption('Zoom to your location, click the rectangle tool on the left, then drag to select a small area. Use the trash tool to clear it.')
-    m = folium.Map(location=st.session_state.get('map_center', [32.70, -97.07]), zoom_start=st.session_state.get('map_zoom', 11), height=450, width='100%')
+    m = folium.Map(location=st.session_state.get('map_center', [0, 0]), zoom_start=st.session_state.get('map_zoom', 2), height=450, width='100%')
     if 'location_marker' in st.session_state:
         folium.Marker(st.session_state['location_marker'], tooltip='Selected location').add_to(m)
     Draw(export=False, draw_options={'rectangle': True, 'polygon': False,
@@ -121,35 +157,40 @@ if method == 'Map rectangle':
          edit_options={'edit': False}).add_to(m)
     if st.button('Clear study area'):
         st.session_state['map_bounds'] = None
+        st.session_state['shared_bounds'] = None
+        st.session_state['map_has_drawings'] = False
         st.session_state['map_revision'] = st.session_state.get('map_revision', 0) + 1
         st.rerun()
+    if mode_changed:
+        st.session_state['map_has_drawings'] = False
+        st.session_state['map_revision'] = st.session_state.get('map_revision', 0) + 1
+    if st.session_state.get('map_bounds') and not st.session_state.get('map_has_drawings', False):
+        w,s,e,n = st.session_state['map_bounds']
+        folium.Rectangle([[s,w],[n,e]], color='blue', fill=True, fill_opacity=.12).add_to(m)
     selection = st_folium(m, height=450, use_container_width=True,
                           key=f"study_area_map_{st.session_state.get('map_revision', 0)}", returned_objects=['all_drawings'])
     # An empty drawing list means the user cleared the selection.
     drawings = selection.get('all_drawings')
-    if drawings is not None:
+    if drawings or (drawings == [] and st.session_state.get('map_has_drawings', False) and not mode_changed):
+        st.session_state['map_has_drawings'] = bool(drawings)
         st.session_state['map_bounds'] = None
         if drawings:
             points = drawings[-1]['geometry']['coordinates'][0]
             st.session_state['map_bounds'] = (min(p[0] for p in points), min(p[1] for p in points),
                                               max(p[0] for p in points), max(p[1] for p in points))
     bounds = st.session_state.get('map_bounds')
-    # Copy drawn boundaries into the manual inputs before those widgets exist.
-    if bounds:
-        for name, value in zip(['West','South','East','North'], bounds):
-            st.session_state['coord_'+name] = value
-        st.session_state['last_drawn_bounds'] = bounds
+    st.session_state['shared_bounds'] = bounds
 else:
     st.caption('Enter the western, southern, eastern and northern boundaries in decimal degrees.')
-    if 'coord_West' not in st.session_state:
-        for name, value in zip(['West','South','East','North'], st.session_state.get('last_drawn_bounds', default)):
-            st.session_state['coord_'+name] = value
+    labels = ['West','South','East','North']
+    st.caption('Initial boundaries cover approximately 1 km² around your browser location, when available. You may edit them freely.')
     cols = st.columns(4)
-    bounds = tuple(c.number_input(label, format='%.6f', key='coord_'+label)
-                   for c, label, value in zip(cols, ['West','South','East','North'], default))
-
-    w,s,e,n = bounds
-    if -180 <= w < e <= 180 and -90 <= s < n <= 90:
+    values = tuple(c.number_input(label, value=None, format='%.6f', key='coord_'+label)
+                   for c, label in zip(cols, labels))
+    bounds = values if all(v is not None for v in values) else None
+    st.session_state['shared_bounds'] = bounds
+    if bounds and -180 <= bounds[0] < bounds[2] <= 180 and -90 <= bounds[1] < bounds[3] <= 90:
+        w,s,e,n = bounds
         preview = folium.Map(location=[(s+n)/2,(w+e)/2], zoom_start=12)
         folium.Rectangle([[s,w],[n,e]], color='blue', fill=True, fill_opacity=.12).add_to(preview)
         preview.fit_bounds([[s,w],[n,e]])
@@ -256,7 +297,7 @@ if bounds:
         if source == 'None':
             st.caption('Building footprints: Not requested.')
 else:
-    st.info('Draw a rectangle or select Coordinates in the sidebar.')
+    st.info('Draw a rectangle or enter all four study area coordinates.')
 
 label = 'Run terrain analysis only' if run_source == 'None' else 'Run topographic analysis'
 if st.button(label,type='primary',disabled=not valid):
