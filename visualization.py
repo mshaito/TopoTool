@@ -33,7 +33,7 @@ def figure(paths):
 def map_view(paths,bounds,buildings=None):
     w,s,e,n=bounds; m=folium.Map(location=[(s+n)/2,(w+e)/2],tiles='CartoDB positron'); m.fit_bounds([[s,w],[n,e]])
     for name,path in paths.items():
-        data,b=read(path,True); rgba=COLORS[name](norm(name,data)); rgba[~np.isfinite(data),3]=0
+        data,b=read(path,True); rgba=COLORS[name](norm(name,data)(data)); rgba[~np.isfinite(data),3]=0
         folium.raster_layers.ImageOverlay(rgba,[[b.bottom,b.left],[b.top,b.right]],name=name,opacity=.75,show=name=='TWI').add_to(m)
     if buildings is not None and len(buildings):
         folium.GeoJson(buildings.to_json(),name='Building footprints',style_function=lambda _: {'color':'red','weight':1,'fillOpacity':.35}).add_to(m)
