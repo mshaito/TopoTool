@@ -15,7 +15,7 @@ from visualization import figure,map_view
 
 st.set_page_config(page_title='TopoTool',page_icon='⛰️',layout='wide')
 st.title('TopoTool')
-st.caption('Interactive topographic and drainage analysis')
+st.caption('Interactive topographic and drainage analysis | v1.1.5')
 st.markdown("Developed by **[Mohammad Shaito, PhD](https://sites.google.com/view/mohammad-shaito/)**")
 st.markdown('Original scientific tool: Qianjin Zheng, Shihab Uddin, and Adnan Rajib, H2I Lab, The University of Texas at Arlington. [Original notebook](https://colab.research.google.com/drive/1l49JdAnbipAGLR-SciXWJMYgNjwQYFnA).')
 with st.expander('About and how to use TopoTool'):
@@ -23,8 +23,8 @@ with st.expander('About and how to use TopoTool'):
     st.write('On a small screen, open the sidebar using the arrow at the top left if it is collapsed.')
 with st.sidebar:
     st.header('Analysis settings')
-    method=st.radio('Select study area using',['Map rectangle','Enter coordinates manually'])
-    source=st.selectbox('Building footprint dataset',['Automatic (recommended)','None','United States','Google Open Buildings'])
+    method=st.radio('Select study area using',['Map rectangle','Enter coordinates manually'], key='selection_method_v115')
+    source=st.selectbox('Building footprint overlay (optional)',['Automatic (recommended)','None','United States','Google Open Buildings'])
     st.caption('Building downloads can take several minutes and coverage is not universal.')
     st.markdown('[SRTM](https://doi.org/10.5066/F7PR7TFT) · [US buildings](https://doi.org/10.1038/s41597-020-0542-3) · [Open Buildings](https://sites.research.google/open-buildings/)')
 # Keep the selection across Streamlit reruns. The map uses an explicit pixel
@@ -85,11 +85,14 @@ def local_bounds(lat, lon):
     return tuple(round(v, 6) for v in (lon-dx, lat-dy, lon+dx, lat+dy))
 
 labels = ['West','South','East','North']
-previous_method = st.session_state.get('previous_method')
+previous_method = st.session_state.get('previous_method_v115')
 mode_changed = previous_method != method
-st.session_state['previous_method'] = method
+st.session_state['previous_method_v115'] = method
 if mode_changed:
+    # A new widget generation prevents stale frontend values from being reused.
+    st.session_state['coordinate_revision'] = st.session_state.get('coordinate_revision', 0) + 1
     st.session_state.pop('result', None)
+    st.session_state.pop('places', None)
     st.session_state['map_bounds'] = None
     st.session_state['shared_bounds'] = None
     st.session_state['map_has_drawings'] = False
@@ -101,8 +104,7 @@ if mode_changed:
         st.session_state.pop('location_marker', None)
         st.session_state['map_center'] = [0, 0]
         st.session_state['map_zoom'] = 2
-    for name, value in zip(labels, local_bounds(*home) if home and method != 'Map rectangle' else (None,)*4):
-        st.session_state['coord_'+name] = value
+    st.session_state['coordinate_defaults'] = local_bounds(*home) if home and method != 'Map rectangle' else (None,)*4
 
 st.subheader('1. Select a location' if method == 'Map rectangle' else 'Current location (optional)')
 location_component = components.declare_component('topotool_location', path=str(Path(__file__).parent / 'geolocation'))
@@ -115,8 +117,8 @@ if location and location.get('request') != st.session_state.get('location_reques
         navigate(*home, 13)
         st.session_state.pop('result', None)
         if method != 'Map rectangle':
-            for name, value in zip(labels, local_bounds(*home)):
-                st.session_state['coord_'+name] = value
+            st.session_state['coordinate_revision'] = st.session_state.get('coordinate_revision', 0) + 1
+            st.session_state['coordinate_defaults'] = local_bounds(*home)
 if method == 'Map rectangle':
     st.write('Search for a city or country, use your current location, or navigate directly on the map.')
     with st.form('place_search'):
@@ -185,8 +187,12 @@ else:
     labels = ['West','South','East','North']
     st.caption('Initial boundaries cover approximately 1 km² around your browser location, when available. You may edit them freely.')
     cols = st.columns(4)
-    values = tuple(c.number_input(label, value=None, format='%.6f', key='coord_'+label)
-                   for c, label in zip(cols, labels))
+    # Explicit defaults and fresh widget keys are shared by the preview and analysis.
+    defaults = st.session_state.get('coordinate_defaults', (None,)*4)
+    revision = st.session_state.get('coordinate_revision', 0)
+    values = tuple(c.number_input(label, value=default, format='%.6f',
+                    key=f'coordinate_v115_{revision}_{label}')
+                   for c, label, default in zip(cols, labels, defaults))
     bounds = values if all(v is not None for v in values) else None
     st.session_state['shared_bounds'] = bounds
     if bounds and -180 <= bounds[0] < bounds[2] <= 180 and -90 <= bounds[1] < bounds[3] <= 90:
@@ -285,7 +291,7 @@ if bounds:
             with st.spinner('Checking building dataset tiles…'):
                 status = google_tile_status(bounds)
             if status == 'missing':
-                st.warning('No Google Open Buildings tiles found for this area. Terrain analysis only.')
+                st.info('Optional building overlay unavailable: no Google Open Buildings tiles found. Terrain analysis is unaffected.')
                 run_source = 'None'
             elif status == 'possible':
                 st.info('Google building tiles found. Footprints within your exact rectangle are not yet confirmed.')
