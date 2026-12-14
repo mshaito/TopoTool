@@ -18,3 +18,6 @@ The original uses geographic DEM coordinates, GDAL slope, D8 and a TWI expressio
 - Google Open Buildings: https://sites.research.google/open-buildings/
 - PySheds: https://mattbartos.com/pysheds/
 - Streamlit: https://docs.streamlit.io/
+
+## Location and preflight update
+Search or use browser location to center the map, then draw a rectangle. Clear study area removes the current drawing. Both coordinate and map selections are checked before analysis (0.002 to 0.25 degrees per side; SRTM latitude limits). Google tile existence is checked using cached HTTP HEAD requests; this is not proof of local building availability. US county availability and actual DEM data are verified during retrieval. Terrain-only processing is available. The 100 km² performance warning is advisory. Scientific algorithms and dependencies are unchanged.
