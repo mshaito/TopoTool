@@ -15,9 +15,29 @@ from visualization import figure,map_view
 
 st.set_page_config(page_title='TopoTool',page_icon='⛰️',layout='wide')
 st.title('TopoTool')
-st.caption('Interactive topographic and drainage analysis | v1.1.7')
+st.caption('Interactive topographic and drainage analysis | v1.1.8')
 st.markdown("Developed by **[Mohammad Shaito, PhD](https://sites.google.com/view/mohammad-shaito/)**")
 st.markdown('Original scientific tool: Qianjin Zheng, Shihab Uddin, and Adnan Rajib, H2I Lab, The University of Texas at Arlington. [Original notebook](https://colab.research.google.com/drive/1l49JdAnbipAGLR-SciXWJMYgNjwQYFnA).')
+# Show sidebar guidance on narrow screens without cluttering desktop layouts.
+st.markdown("""
+<style>
+.topotool-mobile-help { display: none; }
+@media (max-width: 768px) {
+    .topotool-mobile-help {
+        display: block;
+        border: 1px solid currentColor;
+        border-radius: 0.5rem;
+        padding: 0.75rem 1rem;
+        margin-bottom: 1rem;
+    }
+}
+</style>
+<div class="topotool-mobile-help" role="note">
+ℹ️ Tap the arrow (›) in the upper-left corner to open
+<strong>Analysis settings</strong> and customize your study area and building footprint options.
+</div>
+""", unsafe_allow_html=True)
+
 with st.expander('ℹ️ About and how to use TopoTool'):
     st.write('Select a small rectangle, choose optional building data, then run the analysis. DEM shows elevation; slope shows steepness; flow accumulation shows contributing cells; TWI estimates relative terrain wetness potential. High TWI is not a flood prediction or proof of suitability for construction. SRTM coverage is approximately 60° N to 56° S. Drainage entering the selected area from outside is not modeled.')
     st.write('On a small screen, open the sidebar using the arrow at the top left if it is collapsed.')
