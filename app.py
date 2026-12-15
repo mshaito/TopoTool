@@ -15,7 +15,7 @@ from visualization import figure,map_view
 
 st.set_page_config(page_title='TopoTool',page_icon='⛰️',layout='wide')
 st.title('TopoTool')
-st.caption('Interactive topographic and drainage analysis | v1.1.8')
+st.caption('Interactive topographic and drainage analysis | v1.1.9')
 st.markdown("Developed by **[Mohammad Shaito, PhD](https://sites.google.com/view/mohammad-shaito/)**")
 st.markdown('Original scientific tool: Qianjin Zheng, Shihab Uddin, and Adnan Rajib, H2I Lab, The University of Texas at Arlington. [Original notebook](https://colab.research.google.com/drive/1l49JdAnbipAGLR-SciXWJMYgNjwQYFnA).')
 # Show sidebar guidance on narrow screens without cluttering desktop layouts.
@@ -128,7 +128,7 @@ if mode_changed:
         st.session_state['map_zoom'] = 2
     st.session_state['coordinate_defaults'] = local_bounds(*home) if home and method != 'Map rectangle' else (None,)*4
 
-st.subheader('1. Select a location' if method == 'Map rectangle' else 'Current location (optional)')
+st.subheader('1. Select a location' if method == 'Map rectangle' else 'Use your current location')
 # Native help beside the custom browser location control.
 st.caption('Use my location: allow browser location access to center the map or initialize manual coordinates.', help='Location is obtained from your browser, not the server. You may deny permission and select an area manually.')
 location_component = components.declare_component('topotool_location', path=str(Path(__file__).parent / 'geolocation'))
@@ -209,7 +209,7 @@ if method == 'Map rectangle':
 else:
     st.caption('ℹ️ Enter the western, southern, eastern and northern boundaries in decimal degrees.')
     labels = ['West','South','East','North']
-    st.info('**Default study area:** Approximately 1 km² (1 km × 1 km), centered on your current location when available. You can edit the coordinates to select another area.', icon='ℹ️')
+    st.info('**Default study area:** Approximately 1 km² (1 km × 1 km), centered on your current location when available. You can edit the coordinates to select another area.')
     cols = st.columns(4)
     # Explicit defaults and fresh widget keys are shared by the preview and analysis.
     defaults = st.session_state.get('coordinate_defaults', (None,)*4)
@@ -334,7 +334,11 @@ if bounds:
         if source == 'None':
             st.caption('Building footprints: Not requested.')
 else:
-    st.info('Draw a rectangle or enter all four study area coordinates.')
+    # Show instructions for the active selection method only.
+    if method == 'Map rectangle':
+        st.info('Select the rectangle tool (■) on the left side of the map, then draw a rectangle to define your study area.')
+    else:
+        st.info('Enter all four geographic boundaries: West, South, East and North.')
 
 label = 'Run terrain analysis only' if run_source == 'None' else 'Run topographic analysis'
 if st.button(label,type='primary',disabled=not valid, help='Generate elevation, slope, flow accumulation and TWI for the valid study area, with optional building footprints when available.'):
@@ -366,7 +370,9 @@ if st.button(label,type='primary',disabled=not valid, help='Generate elevation, 
 if 'result' in st.session_state:
     r=st.session_state.result
     if not valid or bounds != r['bounds'] or source != r.get('source') or run_source != r.get('run_source'):
-        st.info('Study area or dataset changed. Run analysis again to display updated results.')
+        # Do not request another analysis until the new study area is valid.
+        if valid:
+            st.info('Study area or dataset changed. Run analysis again to display updated results.')
         st.stop()
     st.subheader('3. Explore results' if method == 'Map rectangle' else '2. Explore results'); st.caption(f'Results for {r["bounds"]}. Use the layer selector to switch maps; see PDF for color scales.')
     if r['warning']: st.warning(r['warning'])
